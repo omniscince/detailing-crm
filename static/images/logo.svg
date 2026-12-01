@@ -1,0 +1,10 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 56" width="56" height="56" role="img" aria-label="Detailing CRM">
+  <g fill="none" stroke="#1a1a2e" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="28" cy="28" r="23"/>
+    <path d="M13 33 L15.5 26 Q16.7 23 20 23 H31 Q34 23 36 26 L40 29 Q43 30 43 33 V36 H13 Z"/>
+  </g>
+  <g fill="#1a1a2e">
+    <circle cx="21" cy="36.5" r="3.2"/>
+    <circle cx="35" cy="36.5" r="3.2"/>
+  </g>
+</svg>

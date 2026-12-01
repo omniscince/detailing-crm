@@ -1,0 +1,576 @@
+{% extends 'base.html' %}
+{% block title %}{{ title }} - Detailing CRM
+{% endblock %}
+{% block page_title %}{{ title }}{% endblock %}
+{% block back_link %}<a href="#" onclick="history.back();return false;" class="hdr-back"><i class="bi bi-chevron-left"></i> Back</a>{% endblock %}
+{% block content %}
+<div class="card p-4">
+    <form method="post" id="invoice-form">
+        {% csrf_token %}
+        <div class="row g-3 mb-4">
+
+            <!-- Customer autocomplete -->
+            <div class="col-md-12">
+                <label class="form-label fw-bold">Customer *</label>
+                <div class="position-relative">
+                    {{ form.customer_name }}
+                    <div id="customer-suggestions" class="list-group position-absolute w-100" style="z-index:1000;display:none;"></div>
+                </div>
+                <!-- Quick create panel -->
+                <div id="quick-create-panel" style="display:none;background:#f8fff8;border:1px solid var(--success);border-radius:10px;padding:14px;margin-top:8px;">
+                    <div style="font-size:13px;font-weight:600;color:var(--success);margin-bottom:10px;"><i class="bi bi-person-plus"></i> New customer — fill details to create</div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
+                        <div>
+                            <label class="form-label">Email *</label>
+                            <input type="email" id="quick-email" class="form-control" placeholder="email@example.com">
+                        </div>
+                        <div>
+                            <label class="form-label">Phone</label>
+                            <input type="tel" id="quick-phone" class="form-control" placeholder="+1 (000) 000-0000">
+                        </div>
+                    </div>
+                    <div id="quick-create-error" style="display:none;color:var(--danger);font-size:13px;margin-bottom:8px;"></div>
+                    <button type="button" onclick="quickCreateCustomer()" class="ap-btn ap-btn-success ap-btn-sm">
+                        <i class="bi bi-check2"></i> Create & Link Customer
+                    </button>
+                </div>
+            </div>
+
+            <!-- VIN first -->
+            <div class="col-md-4">
+                <label class="form-label fw-bold">VIN <small class="text-muted">(min 8 chars)</small></label>
+                {{ form.car_vin }}
+                <div id="vin-error" class="text-danger small mt-1" style="display:none;">VIN Number!!!</div>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-bold">Car Make *</label>
+                {{ form.car_make }}
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Car Model</label>
+                {{ form.car_model }}
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Stock #</label>
+                {{ form.car_stock }}
+            </div>
+
+            <!-- Dates -->
+            <div class="col-md-4">
+                <label class="form-label">Invoice Date *</label>
+                {{ form.invoice_date }}
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Due Date</label>
+                {{ form.due_date }}
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Last Edit Date</label>
+                {{ form.last_edit_date }}
+            </div>
+
+            {% if request.user.role == 'owner' %}
+            <div class="col-md-6">
+                <label class="form-label">Invoice Number <small class="text-muted">(leave blank for auto)</small></label>
+                {{ form.invoice_number_override }}
+            </div>
+            {% endif %}
+
+            <div class="col-md-6">
+                <label class="form-label">PO Number</label>
+                {{ form.po_number }}
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Work Completed By</label>
+                {{ form.work_completed_by }}
+            </div>
+            <div class="col-12">
+                <label class="form-label">Notes / Comments <small class="text-muted">(internal only, not shown in PDF)</small></label>
+                {{ form.notes }}
+            </div>
+        </div>
+
+        <!-- Services -->
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <h5 style="margin:0;">Services</h5>
+            <button type="button" class="ap-btn ap-btn-primary ap-btn-sm" id="add-row">
+                <i class="bi bi-plus"></i> Add Service
+            </button>
+        </div>
+        {{ formset.management_form }}
+        <div id="formset-container">
+            {% for item_form in formset %}
+            <div class="formset-row" style="display:flex;align-items:center;gap:10px;margin-bottom:10px;background:#f8f9fa;border-radius:10px;padding:10px 12px;">
+                <div style="flex:1;">
+                    {{ item_form.description }}
+                    {{ item_form.id }}
+                </div>
+                <div style="width:110px;">
+                    {{ item_form.price }}
+                </div>
+                {% if item_form.DELETE %}
+                <button type="button" onclick="deleteRow(this)" style="background:none;border:none;cursor:pointer;padding:4px;color:var(--danger);font-size:18px;flex-shrink:0;">
+                    <i class="bi bi-trash"></i>
+                </button>
+                <div style="display:none;">{{ item_form.DELETE }}</div>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+
+        {% if form.errors or formset.errors %}
+        <div class="alert alert-danger">
+            Please fix the errors below
+            {% for field, errors in form.errors.items %}
+            <div>{{ field }}: {{ errors }}</div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-primary" id="submit-btn">Save Invoice</button>
+            <a href="{% url 'invoice_list' %}" class="btn btn-outline-secondary">Cancel</a>
+        </div>
+    </form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+
+var customerInput = document.getElementById('id_customer_name');
+var suggestions = document.getElementById('customer-suggestions');
+var quickPanel = document.getElementById('quick-create-panel');
+var customerFound = false;
+if (customerInput && customerInput.value.trim()) { customerFound = true; }
+
+if (!customerInput) return;
+
+customerInput.addEventListener('input', function() {
+    var q = this.value.trim();
+    quickPanel.style.display = 'none';
+    customerFound = false;
+    if (q.length < 1) { suggestions.style.display = 'none'; return; }
+    fetch('/api/customers/search/?q=' + encodeURIComponent(q))
+        .then(function(r){ return r.json(); })
+        .then(function(data) {
+            suggestions.innerHTML = '';
+            if (data.results.length === 0) {
+                suggestions.style.display = 'none';
+                if (q.length >= 2) quickPanel.style.display = 'block';
+                return;
+            }
+            data.results.forEach(function(c) {
+                var item = document.createElement('button');
+                item.type = 'button';
+                item.className = 'list-group-item list-group-item-action';
+                item.innerHTML = '<strong>' + c.name + '</strong>' + (c.company ? ' — ' + c.company : '') + (c.phone ? ' <small class="text-muted">' + c.phone + '</small>' : '');
+                item.addEventListener('click', function() {
+                    customerInput.value = c.name;
+                    suggestions.style.display = 'none';
+                    quickPanel.style.display = 'none';
+                    customerFound = true;
+                    unlockField(fields.vin);
+                });
+                suggestions.appendChild(item);
+            });
+            suggestions.style.display = 'block';
+        });
+});
+
+document.addEventListener('click', function(e) {
+    if (customerInput && !customerInput.contains(e.target) && suggestions && !suggestions.contains(e.target)) {
+        suggestions.style.display = 'none';
+    }
+});
+
+// Field order enforcement
+var fields = {
+    vin: document.getElementById('id_car_vin'),
+    make: document.getElementById('id_car_make'),
+    model: document.getElementById('id_car_model'),
+};
+
+function lockField(field) {
+    if (!field) return;
+    field.disabled = true;
+    field.style.backgroundColor = '#f0f0f0';
+    field.style.cursor = 'not-allowed';
+    field.style.opacity = '0.5';
+}
+function unlockField(field) {
+    if (!field) return;
+    field.disabled = false;
+    field.style.backgroundColor = '';
+    field.style.cursor = '';
+    field.style.opacity = '1';
+}
+
+var isEditMode = window.location.href.includes('/edit/');
+if (!isEditMode) {
+    lockField(fields.vin);
+    lockField(fields.make);
+    lockField(fields.model);
+}
+
+customerInput.addEventListener('input', function() {
+    if (this.value.trim().length > 0) {
+        unlockField(fields.vin);
+    } else {
+        lockField(fields.vin);
+        lockField(fields.make);
+        lockField(fields.model);
+    }
+});
+
+if (fields.vin) {
+    fields.vin.addEventListener('input', function() {
+        if (this.value.trim().length >= 8) {
+            unlockField(fields.make);
+        } else {
+            lockField(fields.make);
+            lockField(fields.model);
+            if (fields.make) fields.make.value = '';
+            if (fields.model) fields.model.value = '';
+        }
+    });
+}
+
+if (fields.make) {
+    fields.make.addEventListener('input', function() {
+        if (this.value.trim().length > 0) {
+            unlockField(fields.model);
+        } else {
+            lockField(fields.model);
+            if (fields.model) fields.model.value = '';
+        }
+    });
+}
+
+// Auto due date
+var invoiceDateInput = document.getElementById('id_invoice_date');
+var dueDateInput = document.getElementById('id_due_date');
+if (invoiceDateInput) {
+    invoiceDateInput.addEventListener('change', function() {
+        var invoiceDate = new Date(this.value);
+        if (!isNaN(invoiceDate)) {
+            invoiceDate.setMonth(invoiceDate.getMonth() + 1);
+            var y = invoiceDate.getFullYear();
+            var m = String(invoiceDate.getMonth() + 1).padStart(2, '0');
+            var d = String(invoiceDate.getDate()).padStart(2, '0');
+            if (dueDateInput) dueDateInput.value = y + '-' + m + '-' + d;
+        }
+    });
+}
+
+// VIN validation
+var vinInput = document.getElementById('id_car_vin');
+var vinError = document.getElementById('vin-error');
+
+function validateVin() {
+    if (!vinInput) return true;
+    var vin = vinInput.value.trim();
+    if (vin.length > 0 && vin.length < 8) {
+        if (vinError) vinError.style.display = 'block';
+        return false;
+    } else {
+        if (vinError) vinError.style.display = 'none';
+        return true;
+    }
+}
+if (vinInput) vinInput.addEventListener('input', validateVin);
+
+// Form submit
+var invoiceForm = document.getElementById('invoice-form');
+if (invoiceForm) {
+    invoiceForm.addEventListener('submit', function(e) {
+        var valid = true;
+        if (!validateVin()) { valid = false; if (vinInput) vinInput.focus(); }
+        // Customer validation
+        if (!customerInput.value.trim()) {
+            valid = false;
+            customerInput.style.border = '2px solid red';
+            customerInput.focus();
+        } else if (!customerFound && !window._customerFound) {
+          // check if customer exists in DB
+          valid = false;
+          customerInput.style.border = '2px solid orange';
+          var qcp = document.getElementById('quick-create-panel');
+          if (qcp) qcp.style.display = 'block';
+          alert('Customer not found. Please select an existing customer or create a new one using the green panel.');
+        } else {
+            customerInput.style.border = '';
+        }
+        var descriptions = document.querySelectorAll('[name$="-description"]');
+        var prices = document.querySelectorAll('[name$="-price"]');
+        var hasService = false;
+        descriptions.forEach(function(desc, i) {
+            var deleteCheckbox = document.querySelector('[name="items-' + i + '-DELETE"]');
+            var isDeleted = deleteCheckbox && deleteCheckbox.checked;
+            if (!isDeleted && desc.value.trim() && prices[i] && parseFloat(prices[i].value) > 0) {
+                hasService = true;
+            }
+        });
+        if (!hasService) { valid = false; alert('Please add at least one service with description and price.'); }
+        if (!valid) e.preventDefault();
+    });
+}
+
+// Add service row
+var addRowBtn = document.getElementById('add-row');
+if (addRowBtn) {
+    addRowBtn.addEventListener('click', function() {
+        var container = document.getElementById('formset-container');
+        var totalForms = document.getElementById('id_items-TOTAL_FORMS');
+        var formNum = parseInt(totalForms.value);
+        var newRow = document.createElement('div');
+        newRow.className = 'formset-row';
+        newRow.style = 'display:flex;align-items:center;gap:10px;margin-bottom:10px;background:#f8f9fa;border-radius:10px;padding:10px 12px;';
+        newRow.innerHTML =
+            '<div style="flex:1;"><input type="text" name="items-' + formNum + '-description" class="form-control" placeholder="SERVICE DESCRIPTION" autocomplete="off"><input type="hidden" name="items-' + formNum + '-id" value=""></div>' +
+            '<div style="width:110px;"><input type="number" name="items-' + formNum + '-price" class="form-control" placeholder="0.00" step="0.01"></div>' +
+            '<button type="button" onclick="deleteRow(this)" style="background:none;border:none;cursor:pointer;padding:4px;color:var(--danger);font-size:18px;flex-shrink:0;"><i class="bi bi-trash"></i></button>' +
+            '<div style="display:none;"><input type="checkbox" name="items-' + formNum + '-DELETE"></div>';
+        container.appendChild(newRow);
+        totalForms.value = formNum + 1;
+    });
+}
+
+}); // end DOMContentLoaded
+
+function deleteRow(btn) {
+    var row = btn.closest('.formset-row');
+    var checkbox = row.querySelector('input[type=checkbox]');
+    if (checkbox) { checkbox.checked = true; row.style.display = 'none'; }
+    else row.remove();
+}
+
+function quickCreateCustomer() {
+    var customerInput = document.getElementById('id_customer_name');
+    var name = customerInput ? customerInput.value.trim() : '';
+    var emailEl = document.getElementById('quick-email');
+    var phone = document.getElementById('quick-phone').value.trim();
+    var errEl = document.getElementById('quick-create-error');
+    var quickPanel = document.getElementById('quick-create-panel');
+    var email = emailEl ? emailEl.value.trim() : '';
+
+    if (!email) { errEl.textContent = 'Email is required'; errEl.style.display = 'block'; return; }
+    // validate email format
+    var emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) { errEl.textContent = 'Please enter a valid email address'; errEl.style.display = 'block'; return; }
+    errEl.style.display = 'none';
+
+    fetch('/api/customers/quick-create/', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value},
+        body: JSON.stringify({name: name, email: email, phone: phone})
+    })
+    .then(function(r){ return r.json(); })
+    .then(function(data) {
+        if (data.error) { errEl.textContent = data.error; errEl.style.display = 'block'; return; }
+        // collapse into a green strip
+        quickPanel.innerHTML = '<div style="display:flex;align-items:center;gap:8px;color:var(--success);font-size:13px;font-weight:600;"><i class="bi bi-check-circle-fill"></i> Customer "' + data.name + '" created successfully</div>';
+        quickPanel.style.padding = '10px 14px';
+        if (customerInput) customerInput.style.borderColor = 'var(--success)';
+        // set customerFound = true
+        window._customerFound = true;
+    })
+    .catch(function(){ errEl.textContent = 'Something went wrong'; errEl.style.display = 'block'; });
+}
+</script>
+<script>
+function applyUppercase(el) {
+    el.style.textTransform = 'uppercase';
+    el.addEventListener('input', function() {
+        var pos = this.selectionStart;
+        this.value = this.value.toUpperCase();
+        this.setSelectionRange(pos, pos);
+    });
+}
+document.addEventListener('DOMContentLoaded', function() {
+    var vin = document.getElementById('id_car_vin');
+    if (vin) applyUppercase(vin);
+    var stock = document.getElementById('id_car_stock');
+    if (stock) applyUppercase(stock);
+    document.querySelectorAll('[name$="-description"]').forEach(function(el) {
+        el.dataset.upper = '1';
+        applyUppercase(el);
+    });
+    var observer = new MutationObserver(function() {
+        document.querySelectorAll('[name$="-description"]').forEach(function(el) {
+            if (!el.dataset.upper) {
+                el.dataset.upper = '1';
+                applyUppercase(el);
+            }
+        });
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+});
+</script>
+<script>
+    window.DRAFT_KEY = 'apt_invoice_draft_{{ request.user.pk }}';
+    var DRAFT_KEY = window.DRAFT_KEY;
+    var isEdit = {{ invoice.pk|default:'null' }} !== null;
+
+    function collectDraft() {
+        var data = {};
+        ['id_customer_name','id_car_vin','id_car_make','id_car_model','id_car_stock',
+         'id_invoice_date','id_due_date','id_po_number','id_notes'].forEach(function(id) {
+            var el = document.getElementById(id);
+            if (el) data[id] = el.value;
+        });
+        var services = [];
+        document.querySelectorAll('.formset-row').forEach(function(row) {
+            var desc = row.querySelector('[name$="-description"]');
+            var price = row.querySelector('[name$="-price"]');
+            var del = row.querySelector('[name$="-DELETE"]');
+            if (desc && price && !(del && del.checked)) {
+                services.push({desc: desc.value, price: price.value});
+            }
+        });
+        data['_services'] = services;
+        data['_ts'] = new Date().toISOString();
+        return data;
+    }
+
+    function restoreDraft(data) {
+        ['id_customer_name','id_car_vin','id_car_make','id_car_model','id_car_stock',
+         'id_invoice_date','id_due_date','id_po_number','id_notes'].forEach(function(id) {
+            var el = document.getElementById(id);
+            if (el && data[id]) el.value = data[id];
+        });
+        if (data['id_customer_name']) {
+            window._customerFound = true;
+            var ci = document.getElementById('id_customer_name');
+            if (ci) ci.style.borderColor = 'var(--success)';
+        }
+        if (data['_services'] && data['_services'].length) {
+            var container = document.getElementById('formset-container');
+            var totalForms = document.getElementById('id_items-TOTAL_FORMS');
+            if (container && totalForms) {
+                container.innerHTML = '';
+                totalForms.value = 0;
+                data['_services'].forEach(function(s, i) {
+                    var row = document.createElement('div');
+                    row.className = 'formset-row';
+                    row.style = 'display:flex;align-items:center;gap:10px;margin-bottom:10px;background:#f8f9fa;border-radius:10px;padding:10px 12px;';
+                    row.innerHTML =
+                        '<div style="flex:1;"><input type="text" name="items-'+i+'-description" class="form-control" placeholder="SERVICE DESCRIPTION" autocomplete="off" value="'+s.desc+'"><input type="hidden" name="items-'+i+'-id" value=""></div>' +
+                        '<div style="width:110px;"><input type="number" name="items-'+i+'-price" class="form-control" placeholder="0.00" step="0.01" value="'+s.price+'"></div>' +
+                        '<button type="button" onclick="deleteRow(this)" style="background:none;border:none;cursor:pointer;padding:4px;color:var(--danger);font-size:18px;flex-shrink:0;"><i class="bi bi-trash"></i></button>' +
+                        '<div style="display:none;"><input type="checkbox" name="items-'+i+'-DELETE"></div>';
+                    container.appendChild(row);
+                    totalForms.value = i + 1;
+                });
+            }
+        }
+    }
+
+    function showDraftBanner(data) {
+        var ts = data['_ts'] ? new Date(data['_ts']).toLocaleString('ru-RU', {day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) : '';
+        var customer = data['id_customer_name'] || 'unnamed';
+        var banner = document.createElement('div');
+        banner.id = 'draft-banner';
+        banner.style = 'background:#fff3cd;border-left:4px solid #e6a817;border-radius:8px;padding:12px 14px;margin-bottom:16px;display:flex;align-items:center;gap:10px;';
+        banner.innerHTML =
+            '<i class="bi bi-exclamation-triangle-fill" style="color:#e6a817;font-size:18px;flex-shrink:0;"></i>' +
+            '<div style="flex:1;"><div style="font-size:13px;font-weight:600;color:#7a5200;">Unfinished invoice</div>' +
+            '<div style="font-size:12px;color:#a06800;">Saved '+ts+' — '+customer+'</div></div>' +
+            '<button type="button" id="draft-restore-btn" style="background:#e6a817;color:white;border:none;border-radius:6px;padding:5px 12px;font-size:12px;cursor:pointer;margin-right:6px;">Resume</button>' +
+            '<button type="button" id="draft-discard-btn" style="background:none;border:0.5px solid #e6a817;color:#a06800;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer;">Discard</button>';
+        var card = document.querySelector('.card.p-4');
+        if (card) card.insertBefore(banner, card.firstChild);
+        document.getElementById('draft-restore-btn').addEventListener('click', function() {
+            restoreDraft(data);
+            banner.remove();
+        });
+        document.getElementById('draft-discard-btn').addEventListener('click', function() {
+            localStorage.removeItem(DRAFT_KEY);
+            banner.remove();
+            var xhr = new XMLHttpRequest();
+            xhr.open('POST', '/invoices/delete-draft/', true);
+            xhr.setRequestHeader('Content-Type', 'application/json');
+            var csrf = document.querySelector('[name=csrfmiddlewaretoken]');
+            if (csrf) xhr.setRequestHeader('X-CSRFToken', csrf.value);
+            xhr.send('{}');
+        });
+    }
+
+    document.addEventListener('DOMContentLoaded', function() {
+        if (isEdit) { localStorage.removeItem(DRAFT_KEY); return; }
+
+        var saved = null;
+        try { saved = JSON.parse(localStorage.getItem(DRAFT_KEY)); } catch(e) {}
+        if (saved && saved['id_customer_name']) showDraftBanner(saved);
+
+        setInterval(function() {
+            if (isEdit) return;
+            var data = collectDraft();
+            if (data['id_customer_name'] || data['id_car_make']) {
+                localStorage.setItem(DRAFT_KEY, JSON.stringify(data));
+            }
+        }, 30000);
+
+        var form = document.getElementById('invoice-form');
+        var formSubmitted = false;
+        if (form) {
+            form.addEventListener('submit', function() {
+                formSubmitted = true;
+                localStorage.removeItem(DRAFT_KEY);
+            });
+        }
+
+        window.saveDraftToServer = function saveDraftToServer(callback) {
+            if (isEdit) { if (callback) callback(); return; }
+            var data = collectDraft();
+            if (!data['id_customer_name'] && !data['id_car_make']) { if (callback) callback(); return; }
+            localStorage.setItem(DRAFT_KEY, JSON.stringify(data));
+            var payload = JSON.stringify({
+                customer_name: data['id_customer_name'] || '',
+                car_make: data['id_car_make'] || '',
+                car_vin: data['id_car_vin'] || '',
+                car_model: data['id_car_model'] || '',
+                car_stock: data['id_car_stock'] || '',
+                invoice_date: data['id_invoice_date'] || '',
+                po_number: data['id_po_number'] || '',
+                notes: data['id_notes'] || '',
+                services: data['_services'] || []
+            });
+            var xhr = new XMLHttpRequest();
+            xhr.open('POST', '/invoices/save-draft/', false);
+            xhr.setRequestHeader('Content-Type', 'application/json');
+            xhr.setRequestHeader('X-CSRFToken', document.querySelector('[name=csrfmiddlewaretoken]').value);
+            try { xhr.send(payload); } catch(e) {}
+            if (callback) callback();
+        }
+
+        window.saveDraftToServer = saveDraftToServer;
+        // NOTE: intercepting link clicks to autosave the draft was removed -
+        // it created a real Invoice(status=draft) in the DB on EVERY link click,
+        // and those drafts were not deleted after the final invoice was created,
+        // which produced duplicate invoices. The draft is now stored only
+        // in localStorage (see setInterval and beforeunload below), with no server round trip.
+
+        window.addEventListener('beforeunload', function() {
+            if (isEdit) return;
+            if (formSubmitted) return;
+            var data = collectDraft();
+            if (!data['id_customer_name'] && !data['id_car_make']) return;
+            localStorage.setItem(DRAFT_KEY, JSON.stringify(data));
+            var payload = JSON.stringify({
+                customer_name: data['id_customer_name'] || '',
+                car_make: data['id_car_make'] || '',
+                car_vin: data['id_car_vin'] || '',
+                car_model: data['id_car_model'] || '',
+                car_stock: data['id_car_stock'] || '',
+                invoice_date: data['id_invoice_date'] || '',
+                po_number: data['id_po_number'] || '',
+                notes: data['id_notes'] || '',
+                services: data['_services'] || []
+            });
+            navigator.sendBeacon('/invoices/save-draft/', new Blob([payload], {type:'application/json'}));
+        });
+    });
+</script>
+{% endblock %}

@@ -1,0 +1,311 @@
+{% extends 'base.html' %}
+{% block title %}Report - Detailing CRM{% endblock %}
+{% block page_title %}Report{% endblock %}
+{% block desktop_page_title %}Report{% endblock %}
+
+{% block back_link %}
+<a href="#" onclick="history.back();return false;" class="hdr-back"><i class="bi bi-chevron-left"></i> Back</a>
+{% endblock %}
+
+{% block content %}
+<div id="report-wrap" style="padding:16px;">
+
+    <!-- Filters -->
+    <div class="ap-card" style="margin-bottom:16px;">
+        <div class="ap-card-body">
+            <form method="get">
+                <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px;align-items:flex-end;">
+                    <div style="flex:1;min-width:160px;">
+                        <label class="ap-label">Customer</label>
+                        <select name="customer" class="form-control">
+                            <option value="">All Customers</option>
+                            {% for c in customers %}
+                            <option value="{{ c.pk }}" {% if f.customer == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div style="flex:1;min-width:140px;">
+                        <label class="ap-label">Staff</label>
+                        <select name="staff" class="form-control">
+                            <option value="">All Staff</option>
+                            {% for s in staff_list %}
+                            <option value="{{ s.pk }}" {% if f.staff == s.pk|stringformat:"s" %}selected{% endif %}>{{ s.get_full_name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div style="flex:1;min-width:140px;position:relative;">
+                        <label class="ap-label">VIN</label>
+                        <input type="text" name="vin" id="vin-search-report" class="form-control" placeholder="VIN number" value="{{ f.vin }}" autocomplete="off">
+                        <div id="vin-suggestions-report" style="display:none;position:absolute;left:0;right:0;top:100%;background:#fff;border:1px solid var(--border);border-radius:10px;max-height:200px;overflow-y:auto;z-index:600;box-shadow:0 4px 12px rgba(0,0,0,0.1);"></div>
+                    </div>
+                    <div style="flex:0 0 130px;">
+                        <label class="ap-label">Month</label>
+                        <select name="month" class="form-control">
+                            <option value="">All</option>
+                            <option value="1" {% if month == "1" %}selected{% endif %}>January</option>
+                            <option value="2" {% if month == "2" %}selected{% endif %}>February</option>
+                            <option value="3" {% if month == "3" %}selected{% endif %}>March</option>
+                            <option value="4" {% if month == "4" %}selected{% endif %}>April</option>
+                            <option value="5" {% if month == "5" %}selected{% endif %}>May</option>
+                            <option value="6" {% if month == "6" %}selected{% endif %}>June</option>
+                            <option value="7" {% if month == "7" %}selected{% endif %}>July</option>
+                            <option value="8" {% if month == "8" %}selected{% endif %}>August</option>
+                            <option value="9" {% if month == "9" %}selected{% endif %}>September</option>
+                            <option value="10" {% if month == "10" %}selected{% endif %}>October</option>
+                            <option value="11" {% if month == "11" %}selected{% endif %}>November</option>
+                            <option value="12" {% if month == "12" %}selected{% endif %}>December</option>
+                        </select>
+                    </div>
+                    <div style="flex:0 0 80px;">
+                        <label class="ap-label">Year</label>
+                        <input type="number" name="year" class="form-control" value="{{ f.year }}" placeholder="All">
+                    </div>
+                    <div style="flex:1 1 320px;min-width:280px;">
+                        <label class="ap-label">Date Range</label>
+                        <div style="display:flex;gap:6px;">
+                            <input type="date" name="date_from" class="form-control" style="flex:1;min-width:0;" value="{{ f.date_from|default_if_none:'' }}">
+                            <input type="date" name="date_to" class="form-control" style="flex:1;min-width:0;" value="{{ f.date_to|default_if_none:'' }}">
+                        </div>
+                    </div>
+                    <div style="flex:0 0 190px;">
+                        <label class="ap-label">Sort by</label>
+                        <select name="sort" class="form-control">
+                            <option value="date_desc" {% if sort == "date_desc" %}selected{% endif %}>Date (newest)</option>
+                            <option value="date_asc" {% if sort == "date_asc" %}selected{% endif %}>Date (oldest)</option>
+                            <option value="total_desc" {% if sort == "total_desc" %}selected{% endif %}>Total (high-low)</option>
+                            <option value="total_asc" {% if sort == "total_asc" %}selected{% endif %}>Total (low-high)</option>
+                            <option value="customer" {% if sort == "customer" %}selected{% endif %}>Customer (A-Z)</option>
+                            <option value="number" {% if sort == "number" %}selected{% endif %}>Invoice number</option>
+                        </select>
+                    </div>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <button type="submit" class="ap-btn ap-btn-primary ap-btn-sm"><i class="bi bi-funnel"></i> Filter</button>
+                    <a href="{% url 'monthly_report' %}?reset=1" class="ap-btn ap-btn-outline ap-btn-sm">Reset</a>
+                    <button type="button" onclick="openStatement()" class="ap-btn ap-btn-success ap-btn-sm"><i class="bi bi-file-earmark-text"></i> Create Statement</button>
+                    <a href="{% url 'invoice_history_report' %}?{{ request.GET.urlencode }}" class="ap-btn ap-btn-outline ap-btn-sm"><i class="bi bi-file-earmark-excel"></i> Invoice History</a>
+                    <a href="{% url 'quickbooks_export' %}?{{ request.GET.urlencode }}" class="ap-btn ap-btn-outline ap-btn-sm"><i class="bi bi-box-arrow-up"></i> Export to QuickBooks</a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    {% if invoices %}
+    <!-- Total -->
+    <div class="ap-card" style="margin-bottom:16px;">
+        <div class="ap-card-body" style="display:flex;align-items:center;justify-content:space-between;">
+            <span style="font-size:14px;color:var(--muted);font-weight:600;">{{ page_obj.paginator.count }} invoice{{ page_obj.paginator.count|pluralize }}{% if page_obj.paginator.num_pages > 1 %} · showing {{ invoices|length }} on this page{% endif %}</span>
+            <span style="font-size:22px;font-weight:700;color:var(--success);">Total: ${{ total }}</span>
+        </div>
+    </div>
+
+    <!-- Table -->
+    <div class="ap-card">
+        <table class="ap-table">
+            <thead>
+                <tr>
+                    <th>Invoice #</th>
+                    <th>Date</th>
+                    <th>Customer</th>
+                    <th>Car</th>
+                    <th>Work Completed By</th>
+                    <th>Services</th>
+                    <th style="text-align:right;">Total</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for inv in invoices %}
+                <tr>
+                    <td><a href="{% url 'invoice_detail' inv.pk %}" style="color:var(--brand);font-weight:600;">{{ inv.invoice_number }}</a></td>
+                    <td style="white-space:nowrap;">{{ inv.invoice_date|date:"m/d/Y" }}</td>
+                    <td>{{ inv.get_customer_display }}</td>
+                    <td>{{ inv.get_car_display }}</td>
+                    <td>{{ inv.work_completed_by.get_full_name|default:"-" }}</td>
+                    <td>
+                        {% for item in inv.items.all %}
+                        <div style="font-size:12px;color:var(--muted);">{{ item.description }} — ${{ item.price }}</div>
+                        {% endfor %}
+                    </td>
+                    <td style="text-align:right;"><strong>${{ inv.total }}</strong></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+            <tfoot>
+                <tr style="background:#f7f8fc;">
+                    <td colspan="6" style="text-align:right;font-weight:700;padding:12px 14px;">Total (all pages):</td>
+                    <td style="text-align:right;font-weight:700;font-size:16px;color:var(--success);padding:12px 14px;">${{ total }}</td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+    {% if page_obj.paginator.num_pages > 1 %}
+    <div style="display:flex;align-items:center;justify-content:center;gap:6px;margin:18px 0;flex-wrap:wrap;">
+        {% if page_obj.has_previous %}
+        <a href="?{{ querystring }}&page=1" style="display:inline-flex;align-items:center;justify-content:center;height:34px;padding:0 14px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--text);text-decoration:none;font-size:13px;font-weight:600;">&laquo;</a>
+        <a href="?{{ querystring }}&page={{ page_obj.previous_page_number }}" style="display:inline-flex;align-items:center;justify-content:center;height:34px;padding:0 14px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--text);text-decoration:none;font-size:13px;font-weight:600;">Prev</a>
+        {% endif %}
+        <span style="display:inline-flex;align-items:center;height:34px;padding:0 16px;border-radius:8px;background:var(--brand);color:#fff;font-size:13px;font-weight:600;">{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}
+        <a href="?{{ querystring }}&page={{ page_obj.next_page_number }}" style="display:inline-flex;align-items:center;justify-content:center;height:34px;padding:0 14px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--text);text-decoration:none;font-size:13px;font-weight:600;">Next</a>
+        <a href="?{{ querystring }}&page={{ page_obj.paginator.num_pages }}" style="display:inline-flex;align-items:center;justify-content:center;height:34px;padding:0 14px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--text);text-decoration:none;font-size:13px;font-weight:600;">&raquo;</a>
+        {% endif %}
+        <span style="width:100%;text-align:center;font-size:12px;color:var(--muted);margin-top:4px;">{{ page_obj.paginator.count }} invoices total</span>
+    </div>
+    {% endif %}
+
+    {% else %}
+    <div class="ap-card">
+        <div style="padding:48px 16px;text-align:center;color:var(--muted);">
+            <i class="bi bi-bar-chart" style="font-size:40px;display:block;margin-bottom:10px;"></i>
+            No invoices found. Use filters above to search.
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+var vinInput = document.getElementById('vin-search-report');
+var vinSugg = document.getElementById('vin-suggestions-report');
+if (vinInput) {
+    vinInput.addEventListener('input', function() {
+        var q = this.value.trim();
+        if (q.length < 2) { vinSugg.style.display = 'none'; return; }
+        fetch('/cars/search/vin/?q=' + encodeURIComponent(q))
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                vinSugg.innerHTML = '';
+                if (!data.results.length) { vinSugg.style.display = 'none'; return; }
+                data.results.forEach(function(c) {
+                    var item = document.createElement('div');
+                    item.style.cssText = 'padding:10px 14px;cursor:pointer;font-size:14px;border-bottom:1px solid var(--border);';
+                    item.innerHTML = '<strong>' + c.vin + '</strong> — ' + c.make + ' ' + c.model + ' <span style="color:var(--muted);font-size:12px;">' + c.customer + '</span>';
+                    item.addEventListener('click', function() { vinInput.value = c.vin; vinSugg.style.display = 'none'; });
+                    item.addEventListener('mouseover', function() { this.style.background = '#f7f8fc'; });
+                    item.addEventListener('mouseout', function() { this.style.background = ''; });
+                    vinSugg.appendChild(item);
+                });
+                vinSugg.style.display = 'block';
+            });
+    });
+    document.addEventListener('click', function(e) {
+        if (!vinInput.contains(e.target) && !vinSugg.contains(e.target)) vinSugg.style.display = 'none';
+    });
+}
+</script>
+<div id="stmt" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:900;padding:24px 16px;">
+  <div style="background:var(--card,#fff);border-radius:14px;max-width:900px;height:100%;margin:0 auto;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,0.35);">
+    <form method="post" action="{% url 'send_statement' %}" style="display:flex;flex-direction:column;height:100%;min-height:0;">
+      {% csrf_token %}
+      <input type="hidden" name="customer_id" value="{{ f.customer }}">
+      <input type="hidden" name="customer" value="{{ f.customer }}">
+      <input type="hidden" name="month" value="{{ f.month }}">
+      <input type="hidden" name="year" value="{{ f.year }}">
+      <input type="hidden" name="date_from" value="{{ f.date_from|default_if_none:'' }}">
+      <input type="hidden" name="date_to" value="{{ f.date_to|default_if_none:'' }}">
+      <input type="hidden" name="staff" value="{{ f.staff }}">
+      <input type="hidden" name="vin" value="{{ f.vin }}">
+      <input type="hidden" name="stock" value="{{ f.stock }}">
+
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border);">
+        <div style="min-width:0;">
+          <div style="font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);">Statement</div>
+          <div style="font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{% for c in customers %}{% if c.pk|stringformat:"s" == f.customer %}{{ c.name }}{% endif %}{% endfor %}</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-shrink:0;">
+          <button type="submit" class="ap-btn ap-btn-primary ap-btn-sm"><i class="bi bi-send"></i> Send</button>
+          <button type="button" onclick="closeStatement()" class="ap-btn ap-btn-outline ap-btn-sm">Close</button>
+        </div>
+      </div>
+
+      <div style="padding:8px 14px;border-bottom:1px solid var(--border);max-height:120px;overflow-y:auto;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span style="font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);">To</span>
+          <div id="stmt-email-list" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            {% for c in customers %}{% if c.pk|stringformat:"s" == f.customer %}
+            {% for email in c.get_all_emails %}
+            <label class="stmt-email-row" style="display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:999px;padding:3px 6px 3px 9px;font-size:13px;">
+              <input type="checkbox" name="emails" value="{{ email }}" checked style="margin:0;">
+              <span>{{ email }}</span>
+              <span onclick="stmtDeleteSaved(this, '{{ email }}')" title="Delete from customer" style="cursor:pointer;color:var(--muted);display:inline-flex;font-size:12px;">&times;</span>
+            </label>
+            {% endfor %}
+            {% endif %}{% endfor %}
+          </div>
+          <button type="button" onclick="stmtAddEmail()" style="border:1px dashed var(--border);background:none;color:var(--muted);border-radius:999px;padding:3px 10px;font-size:13px;cursor:pointer;">+ email</button>
+        </div>
+      </div>
+
+      <iframe id="stmt-frame" style="flex:1;width:100%;border:0;background:#f4f4f4;min-height:0;"></iframe>
+    </form>
+  </div>
+</div>
+
+<script>
+var STMT_CUSTOMER = "{{ f.customer }}";
+
+function openStatement() {
+  if (!STMT_CUSTOMER) {
+    alert('Select a customer first — pick one in the CUSTOMER filter and press Filter.');
+    return;
+  }
+  var qs = window.location.search || '';
+  document.getElementById('stmt-frame').src = "{% url 'statement_preview' %}" + qs;
+  document.getElementById('stmt').style.display = 'block';
+}
+
+function closeStatement() {
+  document.getElementById('stmt').style.display = 'none';
+  document.getElementById('stmt-frame').src = 'about:blank';
+}
+
+function stmtRemoveRow(el) {
+  var row = el.closest('.stmt-email-row');
+  if (row) row.remove();
+}
+
+function stmtAddEmail() {
+  var list = document.getElementById('stmt-email-list');
+  var row = document.createElement('span');
+  row.className = 'stmt-email-row';
+  row.style.cssText = 'display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:999px;padding:3px 6px 3px 9px;font-size:13px;';
+  row.innerHTML = '<input type="email" name="emails" value="" placeholder="email@example.com" style="border:0;outline:none;background:none;font-size:13px;width:180px;color:inherit;">' +
+    '<span onclick="stmtSaveEmail(this)" title="Save to customer permanently" style="cursor:pointer;color:var(--muted);font-size:12px;"><i class="bi bi-bookmark-plus"></i></span>' +
+    '<span onclick="stmtRemoveRow(this)" title="Remove" style="cursor:pointer;color:var(--muted);font-size:12px;">&times;</span>';
+  list.appendChild(row);
+  row.querySelector('input').focus();
+}
+
+function stmtApi(action, email) {
+  var fd = new FormData();
+  fd.append('customer_id', STMT_CUSTOMER);
+  fd.append('email', email);
+  fd.append('action', action);
+  fd.append('csrfmiddlewaretoken', document.querySelector('#stmt [name=csrfmiddlewaretoken]').value);
+  return fetch("{% url 'customer_email_manage' %}", {method: 'POST', body: fd}).then(function(r) { return r.json(); });
+}
+
+function stmtSaveEmail(el) {
+  var row = el.closest('.stmt-email-row');
+  var input = row.querySelector('input');
+  var email = (input.value || '').trim();
+  if (!email) { alert('Enter an email first'); return; }
+  stmtApi('save', email).then(function(d) {
+    if (d.ok) {
+      row.innerHTML = '<input type="checkbox" name="emails" value="' + email + '" checked style="margin:0;">' +
+        '<span>' + email + '</span>' +
+        '<span onclick="stmtDeleteSaved(this, \'' + email + '\')" title="Delete from customer" style="cursor:pointer;color:var(--muted);font-size:12px;">&times;</span>';
+    } else { alert(d.error || 'Error saving email'); }
+  }).catch(function() { alert('Network error'); });
+}
+
+function stmtDeleteSaved(el, email) {
+  if (!confirm('Delete ' + email + ' from this customer permanently?')) return;
+  stmtApi('delete', email).then(function(d) {
+    if (d.ok) { stmtRemoveRow(el); }
+    else { alert(d.error || 'Error deleting email'); }
+  }).catch(function() { alert('Network error'); });
+}
+</script>
+{% endblock %}
