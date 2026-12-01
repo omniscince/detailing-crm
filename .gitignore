@@ -1,0 +1,33 @@
+# Secrets and local config
+.env
+.env.*
+!.env.example
+
+# Databases and dumps
+*.sqlite3
+*.sql
+*.sql.gz
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Django
+staticfiles/
+media/
+logs/*.log
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+
+# Local backups
+*.bak*
+*.PRE*
+*.HOTFIX*
+
+# Claude Code local config
+.claude/
