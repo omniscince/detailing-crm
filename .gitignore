@@ -28,6 +28,3 @@ logs/*.log
 *.bak*
 *.PRE*
 *.HOTFIX*
-
-# Claude Code local config
-.claude/
