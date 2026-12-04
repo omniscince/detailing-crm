@@ -1,3 +1,5 @@
+![Detailing CRM: invoicing, PDF statements, reports and QuickBooks export](docs/header.png)
+
 # Detailing CRM
 
 A Django web app for running an auto-detailing / window-tinting shop: invoicing, customers and vehicles, monthly statements, and accounting exports. Built for and used daily in production by a small Ontario business; this repository is the sanitized, demo-data version.
